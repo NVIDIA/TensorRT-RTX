@@ -21,6 +21,8 @@
 #include <cassert>
 #include <cstdlib>
 #include <cuda_runtime.h>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <numeric> // For std::accumulate
@@ -441,9 +443,85 @@ void useOptionalAdvancedDynamicShapesAPI(
     }
 }
 
-int main()
+void loadRuntimeCache(nvinfer1::IRuntimeCache& runtimeCache, const std::filesystem::path& runtimeCacheFile)
+{
+    if (runtimeCacheFile.empty())
+    {
+        return;
+    }
+
+    std::error_code errorCode;
+    bool const fileExists = std::filesystem::exists(runtimeCacheFile, errorCode);
+    if (errorCode)
+    {
+        std::cerr << "Failed to read runtime cache file: " << runtimeCacheFile.string() << std::endl;
+        return;
+    }
+    if (!fileExists)
+    {
+        return;
+    }
+
+    auto const fileSize = std::filesystem::file_size(runtimeCacheFile, errorCode);
+    if (errorCode)
+    {
+        std::cerr << "Failed to read runtime cache file: " << runtimeCacheFile.string() << std::endl;
+        return;
+    }
+
+    std::vector<char> data(fileSize);
+    std::ifstream file(runtimeCacheFile, std::ios::binary);
+    if (!file.read(data.data(), static_cast<std::streamsize>(data.size())))
+    {
+        std::cerr << "Failed to read runtime cache file: " << runtimeCacheFile.string() << std::endl;
+        return;
+    }
+
+    if (!runtimeCache.deserialize(data.data(), data.size()))
+    {
+        std::cerr << "Failed to deserialize runtime cache from file: " << runtimeCacheFile.string() << std::endl;
+        return;
+    }
+    std::cout << "Successfully loaded the runtime cache from file: " << runtimeCacheFile.string() << std::endl;
+}
+
+bool saveRuntimeCache(
+    const nvinfer1::IHostMemory& serializedRuntimeCache, const std::filesystem::path& runtimeCacheFile)
+{
+    std::ofstream file(runtimeCacheFile, std::ios::binary);
+    file.write(static_cast<const char*>(serializedRuntimeCache.data()),
+        static_cast<std::streamsize>(serializedRuntimeCache.size()));
+    file.close();
+    if (!file)
+    {
+        std::cerr << "Failed to write runtime cache file: " << runtimeCacheFile.string() << std::endl;
+        return false;
+    }
+    std::cout << "Successfully saved the runtime cache to file: " << runtimeCacheFile.string() << std::endl;
+    return true;
+}
+
+int main(int argc, char** argv)
 {
     Logger logger;
+
+    if (argc > 1 && (std::string(argv[1]) == "-h" || std::string(argv[1]) == "--help"))
+    {
+        std::cout << "Usage: " << argv[0] << " [--runtimeCacheFile=<path>]" << std::endl;
+        std::cout
+            << "  --runtimeCacheFile=<path>  Path to a runtime cache file to load at start and to save at the end."
+            << " If the file exists, the sample can overwrite it." << std::endl;
+        return EXIT_SUCCESS;
+    }
+
+    std::string const runtimeCacheFileOption = "--runtimeCacheFile=";
+    std::filesystem::path runtimeCacheFile;
+    if (argc > 1 && std::string(argv[1]).find(runtimeCacheFileOption) == 0)
+    {
+        runtimeCacheFile = std::string(argv[1]).substr(runtimeCacheFileOption.length());
+        std::cout << "Using runtime cache file: " << runtimeCacheFile.string() << std::endl;
+    }
+
     // The data backing IConstantLayers must remain valid until the engine has
     // been built and then refit. Therefore we first create weights data, and then
     // individual weights, which are kept alive until after the engine is built and
@@ -554,6 +632,7 @@ int main()
         std::cerr << "Failed to create runtime cache!" << std::endl;
         return EXIT_FAILURE;
     }
+    loadRuntimeCache(*runtimeCache, runtimeCacheFile);
 
     // Set the runtime cache in runtime configuration.
     bool const setRuntimeCacheSuccess = runtimeConfig->setRuntimeCache(*runtimeCache);
@@ -634,9 +713,15 @@ int main()
     std::cout << "Successfully ran the network with dynamic shapes." << std::endl;
 
     // Now that we have finished running inference and we want to shut down our
-    // application, we can serialize the runtime cache. Normally here we would
-    // save the serialized cache to persistent storage using the
+    // application, we can serialize the runtime cache. If you give a runtime
+    // cache file, the sample saves the serialized cache to it using the
     // IHostMemory interface consisting of data(), size() and type().
+
+    if (!runtimeCache->hasUnserializedChanges())
+    {
+        std::cout << "Runtime cache has no unserialized changes. Skipping the serialize and the write." << std::endl;
+        return EXIT_SUCCESS;
+    }
 
     // Serialize the runtime cache.
     auto serializedRuntimeCache = std::unique_ptr<nvinfer1::IHostMemory>(runtimeCache->serialize());
@@ -648,6 +733,11 @@ int main()
 
     std::cout << "Successfully serialized the runtime cache. " << std::endl
               << "Cache size in bytes: " << serializedRuntimeCache->size() << std::endl;
+
+    if (!runtimeCacheFile.empty() && !saveRuntimeCache(*serializedRuntimeCache, runtimeCacheFile))
+    {
+        return EXIT_FAILURE;
+    }
 
     return EXIT_SUCCESS;
 }

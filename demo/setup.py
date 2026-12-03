@@ -17,7 +17,7 @@ from setuptools import find_packages, setup
 
 setup(
     name="rtx-demos",
-    version="1.7.0",
+    version="1.8.0",
     description="RTX Demos",
     packages=find_packages(),
     install_requires=[
@@ -31,12 +31,12 @@ setup(
         "ml_dtypes",
         "safetensors",
         "cuda-python",
-        "polygraphy>=0.49.24",
+        "polygraphy>=0.53.6",
         "packaging",
         "accelerate",
         "protobuf",
         "sentencepiece",
-        "tensorrt-rtx>=1.7.1",
+        "tensorrt-rtx>=1.8.2",
     ],
     extras_require={
         "dev": [

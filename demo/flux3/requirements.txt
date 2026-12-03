@@ -1,0 +1,18 @@
+accelerate
+--extra-index-url https://download.pytorch.org/whl/cu132
+torch>=2.15.0
+# The Qwen3-VL text encoder's processor requires torchvision
+torchvision
+torch-tensorrt-rtx>=2.15.0
+nvidia-modelopt>=0.47.0
+transformers>=5.0.0
+# FLUX 3 Image Klein support is not in a Diffusers release yet
+diffusers @ git+https://github.com/huggingface/diffusers.git@1dabc292d8413638cf0666cca6d7a6c2c765befa
+huggingface-hub>=0.32.4
+safetensors
+pillow
+
+# Jupyter dependencies
+ipython>=8.0.0
+ipywidgets>=8.0.0
+jupyter

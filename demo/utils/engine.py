@@ -44,8 +44,8 @@ if os.environ.get("POLYGRAPHY_USE_TENSORRT_RTX") != "1":
 import polygraphy
 from packaging import version
 
-if version.parse(polygraphy.__version__) < version.parse("0.49.24"):
-    raise ImportError(f"polygraphy version {polygraphy.__version__} is too old. Please upgrade to >= 0.49.24")
+if version.parse(polygraphy.__version__) < version.parse("0.53.6"):
+    raise ImportError(f"polygraphy version {polygraphy.__version__} is too old. Please upgrade to >= 0.53.6")
 
 from polygraphy.backend.common import bytes_from_path
 from polygraphy.backend.trt import engine_from_bytes

@@ -13,6 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import argparse
+import sys
+from pathlib import Path
+from typing import Optional
+
 import numpy as np
 import tensorrt_rtx as trt
 from cuda.bindings import runtime as cudart
@@ -301,7 +306,45 @@ class InferenceContext:
         return output_buffer
 
 
-def run_inference(serialized_engine: trt.IHostMemory, fc1_weights: trt.Weights, fc2_weights: trt.Weights) -> None:
+def load_runtime_cache(runtime_cache: trt.IRuntimeCache, runtime_cache_file: Optional[Path]) -> None:
+    if runtime_cache_file is None:
+        return
+
+    try:
+        if not runtime_cache_file.exists():
+            return
+        data = runtime_cache_file.read_bytes()
+    except OSError:
+        print(f"Failed to read runtime cache file: {runtime_cache_file}", file=sys.stderr)
+        return
+
+    if not runtime_cache.deserialize(data):
+        print(f"Failed to deserialize runtime cache from file: {runtime_cache_file}", file=sys.stderr)
+        return
+
+    print(f"Successfully loaded the runtime cache from file: {runtime_cache_file}")
+
+
+def save_runtime_cache(serialized_runtime_cache: trt.IHostMemory, runtime_cache_file: Path) -> None:
+    try:
+        runtime_cache_file.write_bytes(serialized_runtime_cache)
+    except OSError as error:
+        raise RuntimeError(f"Failed to write runtime cache file: {runtime_cache_file}") from error
+    print(f"Successfully saved the runtime cache to file: {runtime_cache_file}")
+
+
+def non_empty_path(value: str) -> Path:
+    if not value:
+        raise argparse.ArgumentTypeError("the path must not be empty")
+    return Path(value)
+
+
+def run_inference(
+    serialized_engine: trt.IHostMemory,
+    fc1_weights: trt.Weights,
+    fc2_weights: trt.Weights,
+    runtime_cache_file: Optional[Path],
+) -> None:
     runtime = trt.Runtime(logger)
     if not runtime:
         raise RuntimeError("Failed to create runtime!")
@@ -356,6 +399,7 @@ def run_inference(serialized_engine: trt.IHostMemory, fc1_weights: trt.Weights, 
     runtime_cache = runtime_config.create_runtime_cache()
     if not runtime_cache:
         raise RuntimeError("Failed to create runtime cache!")
+    load_runtime_cache(runtime_cache, runtime_cache_file)
 
     # Set the runtime cache in runtime configuration.
     set_runtime_cache_success = runtime_config.set_runtime_cache(runtime_cache)
@@ -418,9 +462,13 @@ def run_inference(serialized_engine: trt.IHostMemory, fc1_weights: trt.Weights, 
     print("Successfully ran the network with dynamic shapes.")
 
     # Now that we have finished running inference and we want to shut down our
-    # application, we can serialize the runtime cache. Normally here we would
-    # save the serialized cache to persistent storage using the
+    # application, we can serialize the runtime cache. If you give a runtime
+    # cache file, the sample saves the serialized cache to it using the
     # IHostMemory interface consisting of data(), size() and type().
+
+    if not runtime_cache.has_unserialized_changes():
+        print("Runtime cache has no unserialized changes. Skipping the serialize and the write.")
+        return
 
     # Serialize the runtime cache.
     serialized_runtime_cache = runtime_cache.serialize()
@@ -430,8 +478,23 @@ def run_inference(serialized_engine: trt.IHostMemory, fc1_weights: trt.Weights, 
     print("Successfully serialized the runtime cache.")
     print(f"Cache size in bytes: {serialized_runtime_cache.nbytes}")
 
+    if runtime_cache_file is not None:
+        save_runtime_cache(serialized_runtime_cache, runtime_cache_file)
+
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="TensorRT-RTX API usage sample")
+    parser.add_argument(
+        "--runtimeCacheFile",
+        dest="runtime_cache_file",
+        type=non_empty_path,
+        help="Path to a runtime cache file to load at start and to save at the end. "
+        "If the file exists, the sample can overwrite it.",
+    )
+    args = parser.parse_args()
+    if args.runtime_cache_file is not None:
+        print(f"Using runtime cache file: {args.runtime_cache_file}")
+
     # The data backing IConstantLayers must remain valid until the engine has
     # been built and then refit. Therefore we first create weights data, and then
     # individual weights, which are kept alive until after the engine is built and
@@ -450,7 +513,7 @@ def main() -> None:
         raise RuntimeError("Failed to build serialized engine!")
     print(f"Successfully built the network. Engine size: {serialized_engine.nbytes} bytes.")
 
-    run_inference(serialized_engine, fc1_weights, fc2_weights)
+    run_inference(serialized_engine, fc1_weights, fc2_weights, args.runtime_cache_file)
 
 
 if __name__ == "__main__":

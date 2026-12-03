@@ -6,7 +6,7 @@ sample that goes over the basic concepts. In addition, this sample covers
 
 - Creating a TensorRT-RTX builder and network definition with dynamic shapes and setting AoT compilation targets using the `setComputeCapability` and associated API.
 - Efficiently checking if an engine file is expected to work for the current platform/environment using the Engine Compatibility API.
-- Configuring and serializing a runtime cache via `setRuntimeCache` and associated API to store JIT compiled kernels.
+- Configuring and serializing a runtime cache via `setRuntimeCache` and associated API to store JIT compiled kernels, and skipping an unnecessary serialize with `hasUnserializedChanges`.
 - Setting, querying and running inference with dynamic shape information via various dynamic shape APIs.
 - Building weightless engines, and subsequently refitting weights on the deployed machines using the refit APIs.
 - Running inference for multiple input shapes with the compiled engine.
@@ -78,12 +78,24 @@ For the Python sample, run:
 python api_usage.py
 ```
 
+To load the runtime cache from a file before inference and save it to the same file at the end, add the `--runtimeCacheFile` option:
+
+```bash
+./apiUsage --runtimeCacheFile=/path/to/runtime.cache
+python api_usage.py --runtimeCacheFile=/path/to/runtime.cache
+```
+
+If the file does not exist, the sample creates it (the parent directory must exist). If the file exists, the sample overwrites it when it saves the runtime cache. If the sample cannot read or deserialize the file, it reports the error, continues, and writes a new file at the end.
+
+Before the serialize, the sample calls the `hasUnserializedChanges()` API query (`has_unserialized_changes()` in Python). The query returns false when the runtime cache has no new content since the last serialize, or since the sample loaded the file into the empty runtime cache. The sample then skips the serialize and the write, and the file does not change.
+
 The sample will:
 
 1. Create and compile a simple neural network with dynamic shapes.
 2. Build a weightless engine on the current device and then refuel its weights.
 3. Run inference with different batch sizes and input values.
 4. Display the results.
+5. Serialize the runtime cache, and save it to the runtime cache file if you give one. The sample skips this step when the runtime cache has no unserialized changes.
 
 ## Code Overview
 

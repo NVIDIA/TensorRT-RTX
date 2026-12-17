@@ -24,7 +24,7 @@ import requests
 import zstandard
 
 # Shared constants
-TRT_RTX_BASE_URL = "https://developer.nvidia.com/downloads/trt/rtx_sdk/secure/1.8/"
+TRT_RTX_BASE_URL = "https://developer.nvidia.com/downloads/trt/rtx_sdk/secure/1.8%20GA/"
 TRT_RTX_FILENAME = os.environ.get(
     "TRT_RTX_FILENAME", "TensorRT-RTX-1.8.2.18-Linux-x86_64-cuda-13.5-Release-external.tar.zst"
 )
